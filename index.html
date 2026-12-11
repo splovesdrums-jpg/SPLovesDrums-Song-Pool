@@ -1,4 +1,4 @@
-<!-- PAGE_VERSION: v9-youtube-links -->
+<!-- PAGE_VERSION: v10-fast-history -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -58,7 +58,6 @@
     margin:0;
     line-height:1.05;
   }
-  .brand small{display:block;color:var(--text-dim);font-size:16px;font-weight:400;letter-spacing:0.4px;margin-top:4px;}
   .status{
     display:flex;align-items:center;gap:8px;
     font-size:13px;color:var(--text-dim);
@@ -74,6 +73,8 @@
     display:flex;gap:8px;
   }
   nav.tabs button{
+    flex:1;
+    text-align:center;
     font-family:'Oswald', sans-serif;
     font-weight:600;
     letter-spacing:0.4px;
@@ -155,6 +156,19 @@
     flex-shrink:0;
   }
   .row.current .rank{color:var(--accent);font-weight:600;}
+
+  /* tiny bouncing equalizer shown in place of the number on the now-playing row */
+  .eq{display:inline-flex;align-items:flex-end;gap:2px;height:14px;}
+  .eq i{
+    display:block;width:3px;height:100%;
+    background:var(--accent);border-radius:1px;
+    transform-origin:bottom;
+    animation:eq 0.9s ease-in-out infinite;
+  }
+  .eq i:nth-child(2){animation-delay:-0.3s;animation-duration:0.7s;}
+  .eq i:nth-child(3){animation-delay:-0.6s;animation-duration:1.1s;}
+  @keyframes eq{0%,100%{transform:scaleY(0.25);}50%{transform:scaleY(1);}}
+  @media (prefers-reduced-motion: reduce){ .eq i{animation:none;transform:scaleY(0.6);} }
   .song-info{min-width:0;flex:1;}
   .song-title{
     font-weight:500;font-size:14.5px;
@@ -198,6 +212,19 @@
     font-size:15px;color:var(--text-dim);
   }
   .legend span{display:inline-flex;align-items:center;gap:6px;}
+  .request-how{
+    font-size:19px;font-weight:500;color:var(--text);
+    letter-spacing:0.3px;line-height:1.5;margin-bottom:4px;
+  }
+  .request-how .cmd{
+    display:inline-block;
+    font-family:inherit;font-weight:600;
+    color:var(--accent2);
+    background:rgba(255,176,61,0.12);
+    border:1px solid rgba(255,176,61,0.4);
+    padding:1px 10px;border-radius:8px;
+    white-space:nowrap;
+  }
 
   .search-bar{
     display:flex;align-items:center;gap:10px;
@@ -215,6 +242,11 @@
     font-size:14px;
   }
   .search-bar input:focus{outline:none;border-color:var(--accent);}
+
+  /* Full History only draws the rows on screen (see renderHistoryWindow),
+     so every row there must be exactly the same height. */
+  #historyList .row{height:48px;padding-top:0;padding-bottom:0;overflow:hidden;}
+  #historyList .history-time{white-space:nowrap;}
 </style>
 </head>
 <body>
@@ -228,7 +260,6 @@
     </div>
     <div>
       <h1>SPLOVESDRUMS SONG POOL</h1>
-      <small>Request a song in Twitch chat to get in the pool &#8212; !songrequest [artist - song]</small>
     </div>
   </div>
   <div class="status"><span class="dot"></span><span id="statusText">Live &#183; updated just now</span></div>
@@ -239,10 +270,10 @@
   <button id="tabHistoryBtn">FULL HISTORY</button>
 </nav>
 
-<div class="legend">
-  <span>&#128142; Prioritize your song with a sub, donation, bits, or science points</span>
+<div class="legend" id="legend">
+  <div class="request-how">Request a song in Twitch chat to get in the pool &#8212; <code class="cmd">!songrequest [artist - song]</code></div>
   <span>&#127922; Songs are randomized &#8212; only &#128142; prioritized songs are played in order</span>
-  <span style="color:var(--accent);">&#9613; highlighted row = now playing</span>
+  <span>&#128142; Prioritize your song with a sub, donation, bits, or science points</span>
 </div>
 
 <main>
@@ -311,18 +342,21 @@ const tabLiveBtn = document.getElementById("tabLiveBtn");
 const tabHistoryBtn = document.getElementById("tabHistoryBtn");
 const viewLive = document.getElementById("viewLive");
 const viewHistory = document.getElementById("viewHistory");
+const legend = document.getElementById("legend"); // only relevant to the Live Pool tab
 
 tabLiveBtn.addEventListener("click", () => {
   tabLiveBtn.classList.add("active");
   tabHistoryBtn.classList.remove("active");
   viewLive.classList.add("active");
   viewHistory.classList.remove("active");
+  legend.style.display = "";
 });
 tabHistoryBtn.addEventListener("click", () => {
   tabHistoryBtn.classList.add("active");
   tabLiveBtn.classList.remove("active");
   viewHistory.classList.add("active");
   viewLive.classList.remove("active");
+  legend.style.display = "none";
   ensureHistoryLoaded();
 });
 
@@ -459,6 +493,12 @@ async function fetchHistory(){
   const resp = await fetch(HISTORY_JSON_URL, { cache: "no-store" });
   if (!resp.ok) throw new Error("history.json not available yet");
   historyCache = await resp.json();
+  // prepare the display date and the lowercase search text once, instead
+  // of on every search / every redraw
+  for (const h of historyCache){
+    h._t = formatTime(h.time || "");
+    h._q = String(h.song || "").toLowerCase();
+  }
   return historyCache;
 }
 
@@ -494,9 +534,60 @@ function renderRecent(recent){
   `).join("");
 }
 
-/* ---- Full History (search, renders every matching row at once -
-   with 24k+ entries that's ~1-2 tenths of a second of DOM build time,
-   a one-time cost per tab-open/search, no pagination needed) ---- */
+/* ---- Full History: one long scrolling list, no pages. Only the rows
+   currently on screen (plus a few above/below) are actually built; the
+   rest are swapped in as you scroll. A spacer keeps the scrollbar sized
+   for the whole list, so dragging it to the bottom still jumps straight
+   to the oldest songs. Search filters the WHOLE history, as before. ---- */
+const HISTORY_ROW_H = 48;      // must match "#historyList .row" height in the CSS
+const HISTORY_OVERSCAN = 10;   // extra rows drawn above/below the visible area
+let vSpacer = null, vRows = null, vStart = -1, vEnd = -1, vFrame = 0;
+
+function ensureHistoryShell(){
+  const list = document.getElementById("historyList");
+  if (vSpacer && vSpacer.parentNode === list) return;
+  list.innerHTML = "";
+  vSpacer = document.createElement("div");
+  vSpacer.style.position = "relative";
+  vRows = document.createElement("div");
+  vRows.style.position = "absolute";
+  vRows.style.left = "0";
+  vRows.style.right = "0";
+  vRows.style.top = "0";
+  vSpacer.appendChild(vRows);
+  list.appendChild(vSpacer);
+}
+
+function renderHistoryWindow(force){
+  const list = document.getElementById("historyList");
+  if (!vSpacer || vSpacer.parentNode !== list) return;
+  const total = historyFiltered.length;
+  const viewH = list.clientHeight || 640;
+  const start = Math.max(0, Math.floor(list.scrollTop / HISTORY_ROW_H) - HISTORY_OVERSCAN);
+  const end = Math.min(total, Math.ceil((list.scrollTop + viewH) / HISTORY_ROW_H) + HISTORY_OVERSCAN);
+  if (!force && start === vStart && end === vEnd) return;
+  vStart = start;
+  vEnd = end;
+  vRows.style.transform = `translateY(${start * HISTORY_ROW_H}px)`;
+  let html = "";
+  for (let i = start; i < end; i++){
+    const h = historyFiltered[i];
+    html += `
+    <div class="row">
+      <div class="history-time">${escapeHtml(h._t)}</div>
+      <div class="song-info"><div class="song-title">${escapeHtml(h.song)}</div></div>
+    </div>`;
+  }
+  vRows.innerHTML = html;
+}
+
+function scheduleHistoryWindow(){
+  if (vFrame) return;
+  vFrame = requestAnimationFrame(() => { vFrame = 0; renderHistoryWindow(false); });
+}
+document.getElementById("historyList").addEventListener("scroll", scheduleHistoryWindow, { passive: true });
+window.addEventListener("resize", scheduleHistoryWindow);
+
 function ensureHistoryLoaded(){
   fetchHistory().then(history => {
     document.getElementById("historyCount").textContent = `${history.length.toLocaleString()} songs ever played`;
@@ -511,22 +602,21 @@ function applyHistoryFilter(){
   const q = document.getElementById("searchInput").value.trim().toLowerCase();
   const list = document.getElementById("historyList");
   historyFiltered = q
-    ? historyCache.filter(h => h.song.toLowerCase().includes(q))
+    ? historyCache.filter(h => h._q.includes(q))
     : historyCache;
 
   if (!historyFiltered.length){
     list.innerHTML = `<div class="empty">No matches.</div>`;
+    vSpacer = null;
     return;
   }
-  list.innerHTML = historyFiltered.map(h => `
-    <div class="row">
-      <div class="history-time">${escapeHtml(formatTime(h.time))}</div>
-      <div class="song-info"><div class="song-title">${escapeHtml(h.song)}</div></div>
-    </div>
-  `).join("");
+  ensureHistoryShell();
+  vSpacer.style.height = (historyFiltered.length * HISTORY_ROW_H) + "px";
+  list.scrollTop = 0;
+  renderHistoryWindow(true);
 }
 
-// debounced so typing doesn't rebuild potentially thousands of rows on every keystroke
+// debounced so a search only runs once you pause typing
 let searchDebounce = null;
 document.getElementById("searchInput").addEventListener("input", () => {
   if (!historyCache) return;
@@ -546,7 +636,9 @@ function renderPool(pool){
   }
   list.innerHTML = pool.map((s, i) => `
     <div class="row ${s.current ? "current" : ""}">
-      <div class="rank">${i + 1}</div>
+      <div class="rank">${s.current
+        ? '<span class="eq" aria-label="now playing"><i></i><i></i><i></i></span>'
+        : i + 1}</div>
       <div class="song-info">
         <div class="song-title">${s.link
           ? `<a class="song-link" href="${escapeHtml(s.link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.song)}</a>`
