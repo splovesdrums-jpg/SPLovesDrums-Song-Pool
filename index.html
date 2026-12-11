@@ -208,11 +208,6 @@
     flex-shrink:0;width:120px;text-align:right;
     font-variant-numeric:tabular-nums;
   }
-  footer{
-    text-align:center;color:var(--text-dim);
-    font-size:12.5px;
-    padding:20px;
-  }
   .legend{
     max-width:1180px;margin:16px auto 0;padding:0 32px;
     display:flex;flex-direction:column;gap:6px;
@@ -294,7 +289,7 @@
       <section class="panel">
         <div class="panel-head">
           <h2>CURRENT POOL</h2>
-          <span class="count" id="poolCount">0 in pool</span>
+          <span class="count" id="poolCount">0 randomized / 0 prioritized</span>
         </div>
         <div class="list" id="poolList"></div>
       </section>
@@ -323,10 +318,6 @@
   </div>
 
 </main>
-
-<footer>
-  Live pool auto-refreshes every 20s &nbsp;&middot;&nbsp; Full history updates each time the stream ends
-</footer>
 
 <script>
 /* ============================================================
@@ -640,7 +631,9 @@ document.getElementById("searchInput").addEventListener("input", () => {
    ============================================================ */
 function renderPool(pool){
   const list = document.getElementById("poolList");
-  document.getElementById("poolCount").textContent = `${pool.length} in pool`;
+  const prioritized = pool.filter(s => s.promoted).length;
+  document.getElementById("poolCount").textContent =
+    `${pool.length - prioritized} randomized / ${prioritized} prioritized`;
   if (!pool.length){
     list.innerHTML = `<div class="empty">Pool's empty \u{2014} be the first to request a song!</div>`;
     return;
