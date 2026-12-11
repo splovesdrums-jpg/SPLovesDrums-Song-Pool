@@ -13,7 +13,7 @@
     --bg2: #15161d;
     --card: #1b1d26;
     --card-hi: #21232e;
-    --accent: #ff5b3d;
+    --accent: #ff2e43;   /* red: tab bar, now-playing row, equalizer, NOW PLAYING badge */
     --accent2: #ffb03d;
     --text: #ecebee;
     --text-dim: #b7b9c5;
@@ -25,31 +25,38 @@
     margin:0;
     font-family:'Oswald', 'Segoe UI', sans-serif;
     background:
-      radial-gradient(circle at 15% 0%, rgba(255,91,61,0.10), transparent 45%),
+      radial-gradient(circle at 15% 0%, rgba(255,46,67,0.10), transparent 45%),
       radial-gradient(circle at 85% 10%, rgba(255,176,61,0.08), transparent 40%),
       var(--bg);
     color:var(--text);
     min-height:100vh;
   }
+  /* logo + title sit in the centre column; the live-status pill on the right
+     (on phones it drops underneath, also centred) */
   header{
     padding:28px 32px 18px;
     border-bottom:1px solid var(--border);
-    display:flex;
+    display:grid;
+    grid-template-columns:1fr auto 1fr;
     align-items:center;
-    justify-content:space-between;
-    flex-wrap:wrap;
     gap:12px;
   }
-  .brand{display:flex;align-items:center;gap:14px;}
+  .brand{grid-column:2;display:flex;align-items:center;justify-content:center;gap:16px;}
+  header .status{grid-column:3;justify-self:end;}
+  @media (max-width:700px){
+    header{grid-template-columns:1fr;}
+    .brand{grid-column:1;flex-direction:column;gap:10px;text-align:center;}
+    header .status{grid-column:1;justify-self:center;}
+  }
   .brand-icon{
-    width:52px;height:52px;border-radius:12px;
-    background:linear-gradient(135deg,var(--accent),var(--accent2));
+    width:84px;height:84px;border-radius:16px;
+    background:var(--bg);
     display:flex;align-items:center;justify-content:center;
-    font-size:24px;
-    box-shadow:0 4px 18px rgba(255,91,61,0.35);
+    font-size:40px;
     overflow:hidden;
     flex-shrink:0;
   }
+  @media (max-width:700px){ .brand-icon{width:68px;height:68px;font-size:32px;} }
   .brand-icon img{width:100%;height:100%;object-fit:cover;display:block;}
   h1{
     font-family:'Bebas Neue', 'Oswald', sans-serif;
@@ -146,7 +153,7 @@
   .row:last-child{border-bottom:none;}
   .row:hover{background:var(--card-hi);}
   .row.current{
-    background:linear-gradient(90deg, rgba(255,91,61,0.14), rgba(255,91,61,0.03));
+    background:linear-gradient(90deg, rgba(255,46,67,0.14), rgba(255,46,67,0.03));
     border-left:3px solid var(--accent);
   }
   .rank{
@@ -192,7 +199,7 @@
     white-space:nowrap;
   }
   .badge.promo{background:rgba(255,176,61,0.16);color:var(--accent2);border:1px solid rgba(255,176,61,0.3);}
-  .badge.now{background:rgba(255,91,61,0.2);color:var(--accent);border:1px solid rgba(255,91,61,0.4);}
+  .badge.now{background:rgba(255,46,67,0.2);color:var(--accent);border:1px solid rgba(255,46,67,0.4);}
   .empty{
     padding:40px 20px;text-align:center;color:var(--text-dim);font-size:14px;
   }
@@ -211,17 +218,21 @@
     display:flex;flex-direction:column;gap:6px;
     font-size:15px;color:var(--text-dim);
   }
-  .legend span{display:inline-flex;align-items:center;gap:6px;}
+  .legend > span{display:block;}
   .request-how{
     font-size:19px;font-weight:500;color:var(--text);
     letter-spacing:0.3px;line-height:1.5;margin-bottom:4px;
   }
+  /* gold = anything about priority, same as the PRIORITY badges */
+  .legend .prio{color:var(--accent2);font-weight:500;}
+  /* Twitch purple, so it reads as "type this in Twitch chat" and doesn't
+     look like the gold PRIORITY badges */
   .request-how .cmd{
     display:inline-block;
     font-family:inherit;font-weight:600;
-    color:var(--accent2);
-    background:rgba(255,176,61,0.12);
-    border:1px solid rgba(255,176,61,0.4);
+    color:#bf94ff;
+    background:rgba(145,70,255,0.16);
+    border:1px solid rgba(145,70,255,0.55);
     padding:1px 10px;border-radius:8px;
     white-space:nowrap;
   }
@@ -256,7 +267,7 @@
     <div class="brand-icon">
       <img src="logo.png" alt="SPLovesDrums logo"
            onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-      <span style="display:none;align-items:center;justify-content:center;width:100%;height:100%;font-size:24px;">&#129345;</span>
+      <span style="display:none;align-items:center;justify-content:center;width:100%;height:100%;font-size:inherit;">&#129345;</span>
     </div>
     <div>
       <h1>SPLOVESDRUMS SONG POOL</h1>
@@ -273,7 +284,7 @@
 <div class="legend" id="legend">
   <div class="request-how">Request a song in Twitch chat to get in the pool &#8212; <code class="cmd">!songrequest [artist - song]</code></div>
   <span>&#127922; Songs are randomized &#8212; only &#128142; prioritized songs are played in order</span>
-  <span>&#128142; Prioritize your song with a sub, donation, bits, or science points</span>
+  <span class="prio">&#128142; Prioritize your song with a sub, donation, bits, or science points</span>
 </div>
 
 <main>
@@ -291,7 +302,7 @@
       <section class="panel">
         <div class="panel-head">
           <h2>RECENTLY PLAYED</h2>
-          <span class="count" id="recentCount">last 50</span>
+          <span class="count" id="recentCount">last 25</span>
         </div>
         <div class="list" id="recentList"></div>
       </section>
@@ -473,7 +484,7 @@ async function fetchRecent(){
     .map(r => r.c && r.c[0] ? (r.c[0].f || r.c[0].v || "") : "")
     .filter(v => v)
     .map(parseHistoryLabel)
-    .slice(0, 50);
+    .slice(0, 25);
 }
 
 /* ============================================================
