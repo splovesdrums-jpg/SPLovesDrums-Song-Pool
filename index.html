@@ -468,14 +468,47 @@ function parseHistoryLabel(label){
   return { time: label.slice(0, idx), song: label.slice(idx + 3) };
 }
 
-async function fetchRecent(){
+async function fetchRecentTextOnly(){
   const resp = await fetch(gvizUrl("B3:B"));
   const json = parseGviz(await resp.text());
   return (json.table.rows || [])
     .map(r => r.c && r.c[0] ? (r.c[0].f || r.c[0].v || "") : "")
     .filter(v => v)
-    .map(parseHistoryLabel)
-    .slice(0, 25);
+    .map(parseHistoryLabel);
+}
+
+// Same link-aware read as the pool: newer plays are written as
+// =hyperlink("https://www.youtube.com/watch?v=...", "time - title");
+// older plays are plain text and simply get no link.
+async function fetchRecentWithLinks(){
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/B3:B?valueRenderOption=FORMULA&key=${SHEETS_API_KEY}`;
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error("Sheets API request failed: " + resp.status);
+  const json = await resp.json();
+  return (json.values || [])
+    .map(r => (r && r[0]) || "")
+    .filter(v => v)
+    .map(cell => {
+      const urlMatch = FORMULA_URL_RE.exec(cell);
+      const textMatch = urlMatch ? FORMULA_TEXT_RE.exec(cell) : null;
+      const label = textMatch ? textMatch[1].replace(/""/g, '"') : cell;
+      const parsed = parseHistoryLabel(label);
+      parsed.link = urlMatch && /^https:\/\/www\.youtube\.com\//.test(urlMatch[1]) ? urlMatch[1] : null;
+      return parsed;
+    });
+}
+
+async function fetchRecent(){
+  let rows = null;
+  if (SHEETS_API_KEY){
+    try {
+      rows = await fetchRecentWithLinks();
+    } catch (e) {
+      console.warn("Link-aware recent fetch failed, falling back to text-only:", e);
+    }
+  }
+  if (!rows) rows = await fetchRecentTextOnly();
+  return rows.slice(0, 25);
 }
 
 /* ============================================================
@@ -531,7 +564,9 @@ function renderRecent(recent){
   list.innerHTML = recent.map(h => `
     <div class="row">
       <div class="history-time">${escapeHtml(formatTime(h.time))}</div>
-      <div class="song-info"><div class="song-title">${escapeHtml(h.song)}</div></div>
+      <div class="song-info"><div class="song-title">${h.link
+        ? `<a class="song-link" href="${escapeHtml(h.link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(h.song)}</a>`
+        : escapeHtml(h.song)}</div></div>
     </div>
   `).join("");
 }
