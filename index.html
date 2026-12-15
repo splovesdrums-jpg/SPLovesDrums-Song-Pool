@@ -1,4 +1,4 @@
-<!-- PAGE_VERSION: v10-fast-history -->
+<!-- PAGE_VERSION: v11-fuzzy-search -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -532,9 +532,62 @@ async function fetchHistory(){
   // of on every search / every redraw
   for (const h of historyCache){
     h._t = formatTime(h.time || "");
-    h._q = String(h.song || "").toLowerCase();
+    h._q = normalizeSearch(h.song || "");
+    h._w = h._q ? Array.from(new Set(h._q.split(" "))) : [];
   }
   return historyCache;
+}
+
+/* ---- Search: every word you type must match, in any order, ignoring
+   case, accents and punctuation ("bohemian queen" finds "Queen - Bohemian
+   Rhapsody"). Words of 5+ letters may have one typo ("bohemain"). Songs
+   that match exactly are listed before typo matches. ---- */
+function normalizeSearch(s){
+  return String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+// true if a and b differ by at most one letter added, removed, changed,
+// or two neighbouring letters swapped
+function withinOneEdit(a, b){
+  if (a === b) return true;
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  let i = 0;
+  while (i < la && i < lb && a[i] === b[i]) i++;
+  if (la === lb){
+    if (a.slice(i + 1) === b.slice(i + 1)) return true;  // one letter changed
+    return a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2);  // swap
+  }
+  return la > lb ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+
+function fuzzyWordMatch(term, words){
+  if (term.length < 5) return false;
+  for (const w of words){
+    if (w.length < 4) continue;
+    if (withinOneEdit(term, w)) return true;
+    // a typo in a word you haven't finished typing ("rhapsdo" -> "rhapsody")
+    if (w.length > term.length && withinOneEdit(term, w.slice(0, term.length))) return true;
+  }
+  return false;
+}
+
+function searchHistory(items, query){
+  const terms = Array.from(new Set(normalizeSearch(query).split(" ").filter(Boolean)));
+  if (!terms.length) return items;
+  const exact = [], fuzzy = [];
+  for (const h of items){
+    let typo = false, ok = true;
+    for (const t of terms){
+      if (h._q.includes(t)) continue;
+      if (fuzzyWordMatch(t, h._w)){ typo = true; continue; }
+      ok = false;
+      break;
+    }
+    if (ok) (typo ? fuzzy : exact).push(h);
+  }
+  return exact.concat(fuzzy);
 }
 
 function formatTime(t){
@@ -636,11 +689,9 @@ function ensureHistoryLoaded(){
 }
 
 function applyHistoryFilter(){
-  const q = document.getElementById("searchInput").value.trim().toLowerCase();
+  const q = document.getElementById("searchInput").value;
   const list = document.getElementById("historyList");
-  historyFiltered = q
-    ? historyCache.filter(h => h._q.includes(q))
-    : historyCache;
+  historyFiltered = searchHistory(historyCache, q);
 
   if (!historyFiltered.length){
     list.innerHTML = `<div class="empty">No matches.</div>`;
